@@ -5,7 +5,7 @@
  * - Completes core asset pre-caching before skipWaiting() to eliminate mixed-version cache crashes
  */
 
-const CACHE_NAME = 'classquant-hub-v150';
+const CACHE_NAME = 'classquant-hub-v151';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -115,8 +115,10 @@ const ASSETS_TO_CACHE = [
   './js/charts.js',
   './js/sortable.min.js',
   './js/tagManager.js',
+  './js/characterEntrance.js',
   './js/matrix.js',
   './js/rosterManager.js',
+  './js/groupManager.js',
   './js/retroLogView.js',
   './js/eventsLog.js',
   './js/studentDossier.js',

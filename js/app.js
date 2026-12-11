@@ -14,7 +14,7 @@ class AppState {
     this.deferredPrompt = null;
     this.isHeaderCollapsed = false;
     this.audioCtx = null;
-    this.appVersion = '2.5.0';
+    this.appVersion = '2.5.1';
     this.toastTimer = null;
     this.lastTimetableSlotKey = null;
     this._mascotTapCount = 0;
@@ -491,7 +491,7 @@ class AppState {
 
       const activeTag = document.activeElement?.tagName;
       const isEditingInput = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-      const formTabs = new Set(['roster', 'retro', 'timetable', 'feedback', 'ai-hub']);
+      const formTabs = new Set(['roster', 'groups', 'retro', 'timetable', 'feedback', 'ai-hub']);
       if (classChanged || (slotChanged && !isEditingInput && !formTabs.has(this.activeTab))) {
         this.refreshActiveTab();
       }
@@ -830,6 +830,21 @@ class AppState {
           <div class="text-xs font-black ${isOAA ? 'text-amber-300' : 'text-slate-800'} flex items-center gap-1">
             <i data-lucide="history" class="w-3.5 h-3.5 ${isOAA ? 'text-amber-400' : 'text-pink-600'}"></i>
             <span>歷史版本發布日誌 (Changelog)：</span>
+          </div>
+
+          <!-- v2.5.1 -->
+          <div class="p-3.5 rounded-2xl border-2 border-amber-400 ${isOAA ? 'bg-[#2a1020] text-white' : 'bg-gradient-to-br from-rose-50 via-pink-50/90 to-amber-50/80 text-slate-900'} shadow-md">
+            <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1.5">
+              <span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-rose-600 via-pink-500 to-amber-500 text-white font-black text-xs shadow-sm font-mono">
+                v2.5.1 (一鍵選組記點 • 分組名單建置 • 名單管理移至更多 • 抽籤角色專屬出場動畫)
+              </span>
+              <span class="text-[11px] ${isOAA ? 'text-amber-300' : 'text-rose-700'} font-mono font-bold">2026-12-12</span>
+            </div>
+            <ul class="text-xs ${isOAA ? 'text-amber-100' : 'text-slate-700'} space-y-1.5 font-medium pl-1">
+              <li>• 【精簡點記板＋新增一鍵選組】移除上方重複的「🏷️ 標籤設定」與少用的「👥 選排/男女」，改為直覺的「🧩 選組」按鈕列，一鍵勾選整組加扣分！</li>
+              <li>• 【學生分組管理 ＆ 名單管理收納至更多】「學生」分頁新增「🧩 班級分組名單」可按班設定組別（依座號／交錯／隨機／手動分派）；三年才調整一次的「📝 班級與名單管理」收納進右上角／右下角「⋯ 更多」選單。</li>
+              <li>• 【抽籤角色專屬出場動畫】課堂抽籤停下時，將根據抽中同學對應之角色觸發專屬全螢幕視覺與音效出場動畫（支援 OAA 35 位角色與三麗鷗角色）。</li>
+            </ul>
           </div>
 
           <!-- v2.5.0 -->
@@ -1942,8 +1957,21 @@ class AppState {
   }
 
   switchStudentsSubTab(subTab = 'student-dossier', seatNo = null) {
-    const valid = ['student-dossier', 'events', 'roster'];
-    this.studentsSubTab = valid.includes(subTab) ? subTab : 'student-dossier';
+    if (subTab === 'roster') {
+      this.switchTab('roster');
+      return;
+    }
+    const valid = ['student-dossier', 'groups', 'events'];
+    const targetSub = valid.includes(subTab) ? subTab : 'student-dossier';
+    this.studentsSubTab = targetSub;
+
+    if (this.activeTab !== 'students') {
+      if (seatNo && targetSub === 'student-dossier' && window.studentDossierView) {
+        window.studentDossierView.currentSeatNo = parseInt(seatNo, 10) || window.studentDossierView.currentSeatNo;
+      }
+      this.switchTab(targetSub);
+      return;
+    }
 
     document.querySelectorAll('.students-subtab-btn').forEach(btn => {
       if (btn.getAttribute('data-subtab') === this.studentsSubTab) {
@@ -1954,8 +1982,8 @@ class AppState {
     });
 
     const panelMap = {
-      'roster': 'roster-manager-view',
       'student-dossier': 'student-dossier-view',
+      'groups': 'group-manager-view',
       'events': 'events-log-view'
     };
     Object.values(panelMap).forEach(id => {
@@ -1966,12 +1994,12 @@ class AppState {
     if (target) target.classList.remove('hidden');
 
     const activeClass = this.currentClassId || '801';
-    if (this.studentsSubTab === 'roster' && window.rosterManager) {
-      window.rosterManager.currentClassId = activeClass;
-      window.rosterManager.render('roster-manager-view');
-    } else if (this.studentsSubTab === 'student-dossier' && window.studentDossierView) {
+    if (this.studentsSubTab === 'student-dossier' && window.studentDossierView) {
       window.studentDossierView.currentClassId = activeClass;
       window.studentDossierView.render('student-dossier-view', activeClass, seatNo || window.studentDossierView.currentSeatNo);
+    } else if (this.studentsSubTab === 'groups' && window.groupManager) {
+      window.groupManager.currentClassId = activeClass;
+      window.groupManager.render('group-manager-view', activeClass);
     } else if (this.studentsSubTab === 'events' && window.eventsLogView) {
       window.eventsLogView.render('events-log-view', activeClass);
     }
@@ -2018,7 +2046,9 @@ class AppState {
       if (window.matrixView) window.matrixView.scoringMode = 'retro';
     } else if (tabId === 'dashboard' || tabId === 'grades') {
       primaryTab = 'grades';
-    } else if (tabId === 'roster' || tabId === 'student-dossier' || tabId === 'events' || tabId === 'students') {
+    } else if (tabId === 'roster') {
+      primaryTab = 'roster';
+    } else if (tabId === 'student-dossier' || tabId === 'groups' || tabId === 'events' || tabId === 'students') {
       primaryTab = 'students';
       this.studentsSubTab = (tabId === 'students') ? 'student-dossier' : tabId;
     } else if (tabId === 'ai-hub' || tabId === 'timetable' || tabId === 'settings') {
@@ -2028,8 +2058,8 @@ class AppState {
 
     this.activeTab = primaryTab;
 
-    // Update top nav buttons (highlight primary tab or 'more' for feedback/guide)
-    const isMoreTab = (primaryTab === 'feedback-board' || primaryTab === 'guide');
+    // Update top nav buttons (highlight primary tab or 'more' for roster/feedback/guide)
+    const isMoreTab = (primaryTab === 'roster' || primaryTab === 'feedback-board' || primaryTab === 'guide');
     document.querySelectorAll('.nav-tab-btn').forEach(btn => {
       const btnTab = btn.getAttribute('data-tab');
       const isActive = (btnTab === primaryTab) || (isMoreTab && btnTab === 'more');
@@ -2046,6 +2076,7 @@ class AppState {
       'dashboard-view',
       'students-hub-shell',
       'settings-hub-shell',
+      'roster-manager-view',
       'feedback-board-view',
       'user-guide-view'
     ];
@@ -2059,6 +2090,7 @@ class AppState {
       'grades': 'dashboard-view',
       'students': 'students-hub-shell',
       'settings': 'settings-hub-shell',
+      'roster': 'roster-manager-view',
       'feedback-board': 'feedback-board-view',
       'guide': 'user-guide-view'
     };
@@ -2085,6 +2117,9 @@ class AppState {
       this.switchStudentsSubTab(this.studentsSubTab || 'student-dossier');
     } else if (this.activeTab === 'settings') {
       this.switchSettingsSubTab(this.settingsSubTab || 'ai-hub');
+    } else if (this.activeTab === 'roster' && window.rosterManager) {
+      window.rosterManager.currentClassId = activeClass;
+      window.rosterManager.render('roster-manager-view');
     } else if (this.activeTab === 'feedback-board' && window.feedbackBoard) {
       window.feedbackBoard.render('feedback-board-view');
       window.feedbackBoard.syncFeedbacks(true);
@@ -2219,6 +2254,8 @@ class AppState {
   closeModal() {
     const modal = document.getElementById('global-modal');
     if (modal) modal.classList.add('hidden');
+    if (window.matrixView?.stopPickerAnimation) window.matrixView.stopPickerAnimation();
+    if (window.characterEntrance?.close) window.characterEntrance.close(false);
   }
 
   showToast(message, type = 'info') {

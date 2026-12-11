@@ -1166,3 +1166,220 @@ html.oaa .more-menu-item:hover {
     will-change: auto !important;
   }
 }
+
+/* ==========================================================================
+   Per-Character Random Picker Entrance Animations (GPU Transform / Opacity)
+   ========================================================================== */
+#picker-character-entrance-stage {
+  animation: cqEntFadeIn 0.22s ease-out forwards;
+}
+
+.cq-ent-card {
+  animation: cqEntCardPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cq-ent-winner-banner {
+  animation: cqEntWinnerPop 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cq-ent-countdown-bar {
+  width: 100%;
+  transform-origin: left center;
+  animation: cqEntCountdown 2.5s linear forwards;
+}
+
+.cq-ent-grid-bg {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(239, 68, 68, 0.08) 1px, transparent 1px);
+  background-size: 36px 36px;
+  pointer-events: none;
+}
+
+.cq-ent-scanline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  opacity: 0.65;
+  pointer-events: none;
+  animation: cqEntScanline 1.6s linear infinite;
+}
+
+.cq-ent-watermark {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.cq-ent-watermark-spin {
+  animation: cqEntSlowSpin 12s linear infinite;
+}
+
+.cq-ent-chess-floor {
+  position: absolute;
+  inset: -40px;
+  background-image:
+    linear-gradient(45deg, rgba(251, 191, 36, 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(168, 85, 247, 0.06) 25%, transparent 25%);
+  background-size: 48px 48px;
+  pointer-events: none;
+}
+
+.cq-ent-slash {
+  position: absolute;
+  left: -25%;
+  right: -25%;
+  height: 6px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cq-ent-slash-1 {
+  top: 42%;
+  transform: rotate(-14deg) scaleX(0);
+  animation: cqEntSlashSweep 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.cq-ent-slash-2 {
+  top: 54%;
+  transform: rotate(9deg) scaleX(0);
+  animation: cqEntSlashSweep 0.72s 0.09s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.cq-ent-beam {
+  position: absolute;
+  top: -20%;
+  width: 45%;
+  height: 150%;
+  background: linear-gradient(180deg, var(--ent-c1, #fbbf24) 0%, transparent 78%);
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.cq-ent-beam-left {
+  left: 6%;
+  transform: rotate(16deg);
+  animation: cqEntBeamPulse 1.8s ease-in-out infinite alternate;
+}
+
+.cq-ent-beam-right {
+  right: 6%;
+  transform: rotate(-16deg);
+  animation: cqEntBeamPulse 1.8s 0.4s ease-in-out infinite alternate;
+}
+
+.cq-ent-split-half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  opacity: 0.14;
+  pointer-events: none;
+}
+
+.cq-ent-split-l {
+  left: 0;
+  animation: cqEntSplitSlideL 0.55s ease-out forwards;
+}
+
+.cq-ent-split-r {
+  right: 0;
+  animation: cqEntSplitSlideR 0.55s ease-out forwards;
+}
+
+.cq-ent-speedlines {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    -12deg,
+    transparent,
+    transparent 24px,
+    rgba(255, 255, 255, 0.05) 24px,
+    rgba(255, 255, 255, 0.05) 27px
+  );
+  pointer-events: none;
+  animation: cqEntSpeedDash 0.9s linear infinite;
+}
+
+.cq-ent-radial-aura {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cq-ent-petals {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cq-ent-petals span {
+  position: absolute;
+  left: var(--px, 50%);
+  top: 10%;
+  font-size: 22px;
+  opacity: 0;
+  animation: cqEntPetalDrift 2.2s var(--pd, 0s) ease-in-out infinite;
+}
+
+/* Portrait Entrance Choreographies */
+.cq-ent-portrait-stealth {
+  animation: cqEntPortraitStealth 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cq-ent-portrait-slam {
+  animation: cqEntPortraitSlam 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.cq-ent-portrait-rise {
+  animation: cqEntPortraitRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cq-ent-portrait-slash {
+  animation: cqEntPortraitSlash 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cq-ent-portrait-glide {
+  animation: cqEntPortraitGlide 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cq-ent-portrait-zoom {
+  animation: cqEntPortraitZoom 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cqEntFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cqEntCardPop { from { opacity: 0; transform: scale(0.92) translateY(14px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes cqEntWinnerPop { 0% { opacity: 0; transform: scale(0.9); } 70% { opacity: 1; transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes cqEntCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes cqEntScanline { 0% { transform: translateY(-45vh); } 100% { transform: translateY(45vh); } }
+@keyframes cqEntSlowSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes cqEntSlashSweep { 0% { opacity: 0; transform: rotate(-14deg) scaleX(0); } 35% { opacity: 1; transform: rotate(-14deg) scaleX(1); } 100% { opacity: 0; transform: rotate(-14deg) scaleX(1.1); } }
+@keyframes cqEntBeamPulse { from { opacity: 0.14; } to { opacity: 0.32; } }
+@keyframes cqEntSplitSlideL { from { transform: translateX(-25%); } to { transform: translateX(0); } }
+@keyframes cqEntSplitSlideR { from { transform: translateX(25%); } to { transform: translateX(0); } }
+@keyframes cqEntSpeedDash { from { transform: translateX(0); } to { transform: translateX(-48px); } }
+@keyframes cqEntPetalDrift { 0% { opacity: 0; transform: translateY(0) scale(0.75); } 30% { opacity: 0.85; } 100% { opacity: 0; transform: translateY(60vh) rotate(45deg) scale(1.1); } }
+@keyframes cqEntPortraitStealth { from { opacity: 0; transform: scale(1.08); } to { opacity: 1; transform: scale(1); } }
+@keyframes cqEntPortraitSlam { 0% { opacity: 0; transform: scale(1.26) translateY(-18px); } 70% { opacity: 1; transform: scale(0.97) translateY(3px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes cqEntPortraitRise { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes cqEntPortraitSlash { from { opacity: 0; transform: translateX(-34px) skewX(-6deg); } to { opacity: 1; transform: translateX(0) skewX(0); } }
+@keyframes cqEntPortraitGlide { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes cqEntPortraitZoom { 0% { opacity: 0; transform: scale(0.78); } 75% { opacity: 1; transform: scale(1.04); } 100% { opacity: 1; transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #picker-character-entrance-stage,
+  .cq-ent-card,
+  .cq-ent-winner-banner,
+  .cq-ent-countdown-bar,
+  .cq-ent-scanline,
+  .cq-ent-watermark-spin,
+  .cq-ent-slash,
+  .cq-ent-beam,
+  .cq-ent-split-half,
+  .cq-ent-speedlines,
+  .cq-ent-petals span,
+  .cq-ent-portrait {
+    animation: none !important;
+  }
+}
+

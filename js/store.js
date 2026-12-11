@@ -603,12 +603,32 @@ class Store {
       '805': { cols: 6, podiumPosition: 'top', seatOrder: (students['805'] || []).map(s => s.seatNo) }
     };
 
+    const buildDemoGroups = (cid, groupCount = 6) => {
+      const list = students[cid] || [];
+      const size = Math.ceil(list.length / groupCount);
+      const out = [];
+      for (let g = 0; g < groupCount; g++) {
+        const members = list.slice(g * size, (g + 1) * size).map(s => s.seatNo);
+        if (members.length > 0) {
+          out.push({ id: `grp_${cid}_${g + 1}`, name: `第 ${g + 1} 組`, members });
+        }
+      }
+      return out;
+    };
+
+    const groups = {
+      '801': buildDemoGroups('801', 6),
+      '803': buildDemoGroups('803', 6),
+      '805': buildDemoGroups('805', 6)
+    };
+
     this.data = {
       classes,
       students,
       assessments,
       events,
       seatingLayout,
+      groups,
       termArchives: {},
       tags: DEFAULT_TAGS,
       timetablePeriods: DEFAULT_TIMETABLE_PERIODS,
@@ -968,6 +988,161 @@ class Store {
     return layout;
   }
 
+  // --- Per-Class Groups Management (各班分組名單) ---
+  _sanitizeGroupsList(rawGroups, validSeatSet = null) {
+    if (!Array.isArray(rawGroups)) return [];
+    const usedSeats = new Set();
+    const cleaned = [];
+    rawGroups.forEach((g, idx) => {
+      if (!g || typeof g !== 'object') return;
+      const id = String(g.id || `grp_${Date.now()}_${idx + 1}`).trim();
+      const name = String(g.name || `第 ${idx + 1} 組`).trim().slice(0, 24) || `第 ${idx + 1} 組`;
+      const rawMembers = Array.isArray(g.members) ? g.members : [];
+      const members = [];
+      rawMembers.forEach(rawSeat => {
+        const sn = parseInt(rawSeat, 10);
+        if (!Number.isFinite(sn) || sn <= 0) return;
+        if (validSeatSet && !validSeatSet.has(sn)) return;
+        if (usedSeats.has(sn)) return;
+        usedSeats.add(sn);
+        members.push(sn);
+      });
+      cleaned.push({ id, name, members });
+    });
+    return cleaned;
+  }
+
+  getClassGroups(classId) {
+    if (!classId) return [];
+    if (!this.data.groups || typeof this.data.groups !== 'object') this.data.groups = {};
+    const students = this.getStudents(classId) || [];
+    const validSeatSet = new Set(students.map(s => Number(s.seatNo)));
+    const raw = this.data.groups[classId] || [];
+    return this._sanitizeGroupsList(raw, validSeatSet);
+  }
+
+  saveClassGroups(classId, groups) {
+    if (!classId) return [];
+    if (!this.data.groups || typeof this.data.groups !== 'object') this.data.groups = {};
+    const students = this.getStudents(classId) || [];
+    const validSeatSet = new Set(students.map(s => Number(s.seatNo)));
+    const sanitized = this._sanitizeGroupsList(groups, validSeatSet);
+    this.data.groups[classId] = sanitized;
+    this.saveToStorage();
+    return sanitized;
+  }
+
+  addClassGroup(classId, customName = null) {
+    const groups = this.getClassGroups(classId);
+    const nextNum = groups.length + 1;
+    const name = String(customName || `第 ${nextNum} 組`).trim().slice(0, 24) || `第 ${nextNum} 組`;
+    const newGrp = {
+      id: `grp_${classId}_${Date.now()}_${nextNum}`,
+      name,
+      members: []
+    };
+    const saved = this.saveClassGroups(classId, [...groups, newGrp]);
+    return saved[saved.length - 1];
+  }
+
+  renameClassGroup(classId, groupId, newName) {
+    const clean = String(newName || '').trim().slice(0, 24);
+    if (!clean) return false;
+    const groups = this.getClassGroups(classId);
+    let found = false;
+    const updated = groups.map(g => {
+      if (g.id === groupId) {
+        found = true;
+        return { ...g, name: clean };
+      }
+      return g;
+    });
+    if (found) this.saveClassGroups(classId, updated);
+    return found;
+  }
+
+  deleteClassGroup(classId, groupId) {
+    const groups = this.getClassGroups(classId);
+    const filtered = groups.filter(g => g.id !== groupId);
+    if (filtered.length === groups.length) return false;
+    this.saveClassGroups(classId, filtered);
+    return true;
+  }
+
+  assignStudentToGroup(classId, seatNo, targetGroupId = null) {
+    const sn = parseInt(seatNo, 10);
+    if (!Number.isFinite(sn) || sn <= 0) return this.getClassGroups(classId);
+    const groups = this.getClassGroups(classId).map(g => ({
+      ...g,
+      members: g.members.filter(m => m !== sn)
+    }));
+    if (targetGroupId) {
+      const target = groups.find(g => g.id === targetGroupId);
+      if (target) {
+        target.members.push(sn);
+        target.members.sort((a, b) => a - b);
+      }
+    }
+    return this.saveClassGroups(classId, groups);
+  }
+
+  toggleStudentInGroup(classId, seatNo, groupId) {
+    const sn = parseInt(seatNo, 10);
+    if (!Number.isFinite(sn) || sn <= 0 || !groupId) return this.getClassGroups(classId);
+    const groups = this.getClassGroups(classId);
+    const target = groups.find(g => g.id === groupId);
+    if (!target) return groups;
+    if (target.members.includes(sn)) {
+      return this.assignStudentToGroup(classId, sn, null);
+    }
+    return this.assignStudentToGroup(classId, sn, groupId);
+  }
+
+  autoGenerateClassGroups(classId, groupCount = 6, mode = 'sequential') {
+    const students = [...(this.getStudents(classId) || [])].sort((a, b) => Number(a.seatNo) - Number(b.seatNo));
+    const count = Math.max(1, Math.min(12, parseInt(groupCount, 10) || 6));
+    const seatNos = students.map(s => Number(s.seatNo));
+
+    if (mode === 'random') {
+      for (let i = seatNos.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [seatNos[i], seatNos[j]] = [seatNos[j], seatNos[i]];
+      }
+    }
+
+    const buckets = Array.from({ length: count }, (_, idx) => ({
+      id: `grp_${classId}_${Date.now()}_${idx + 1}`,
+      name: `第 ${idx + 1} 組`,
+      members: []
+    }));
+
+    if (mode === 'sequential') {
+      const perGroup = Math.ceil(seatNos.length / count) || 1;
+      seatNos.forEach((sn, i) => {
+        const gIdx = Math.min(count - 1, Math.floor(i / perGroup));
+        buckets[gIdx].members.push(sn);
+      });
+    } else if (mode === 'snake') {
+      seatNos.forEach((sn, i) => {
+        const cycle = Math.floor(i / count);
+        const mod = i % count;
+        const gIdx = (cycle % 2 === 0) ? mod : (count - 1 - mod);
+        buckets[gIdx].members.push(sn);
+      });
+    } else {
+      seatNos.forEach((sn, i) => {
+        buckets[i % count].members.push(sn);
+      });
+    }
+
+    buckets.forEach(b => b.members.sort((a, b) => a - b));
+    return this.saveClassGroups(classId, buckets);
+  }
+
+  clearClassGroups(classId) {
+    return this.saveClassGroups(classId, []);
+  }
+
   // --- Theme Management ---
   getTheme() {
     return this.data.settings?.theme || 'kitty';
@@ -1299,8 +1474,14 @@ class Store {
       // 4. Plain-object side dictionaries & seating layouts
       if (!d.assessments || typeof d.assessments !== 'object' || Array.isArray(d.assessments)) d.assessments = {};
       if (!d.seatingLayout || typeof d.seatingLayout !== 'object' || Array.isArray(d.seatingLayout)) d.seatingLayout = {};
+      if (!d.groups || typeof d.groups !== 'object' || Array.isArray(d.groups)) d.groups = {};
       if (!d.classTagStats || typeof d.classTagStats !== 'object' || Array.isArray(d.classTagStats)) d.classTagStats = {};
       if (!d.termArchives || typeof d.termArchives !== 'object' || Array.isArray(d.termArchives)) d.termArchives = {};
+
+      Object.keys(d.groups).forEach((cid) => {
+        const validSet = Array.isArray(d.students[cid]) ? new Set(d.students[cid].map(s => Number(s.seatNo))) : null;
+        d.groups[cid] = this._sanitizeGroupsList(d.groups[cid], validSet);
+      });
 
       Object.keys(d.seatingLayout).forEach((cid) => {
         const layout = d.seatingLayout[cid];
@@ -1480,6 +1661,7 @@ class Store {
     if (this.data.students) delete this.data.students[classId];
     if (this.data.assessments) delete this.data.assessments[classId];
     if (this.data.seatingLayout) delete this.data.seatingLayout[classId];
+    if (this.data.groups) delete this.data.groups[classId];
     if (this.data.termArchives) delete this.data.termArchives[classId];
     if (Array.isArray(this.data.events)) {
       this.data.events = this.data.events.filter(e => e.classId !== classId);
@@ -1521,6 +1703,7 @@ class Store {
       events: [],
       termArchives: {},
       seatingLayout: {},
+      groups: {},
       tags: DEFAULT_TAGS,
       groupTags: {
         homeroom: JSON.parse(JSON.stringify(DEFAULT_TAGS)),
@@ -1715,6 +1898,7 @@ class Store {
       tags: this.data.tags || DEFAULT_TAGS,
       groupTags: this.data.groupTags || null,
       seatingLayout: this.data.seatingLayout || {},
+      groups: this.data.groups || {},
       timetablePeriods: this.data.timetablePeriods || DEFAULT_TIMETABLE_PERIODS,
       weeklySchedule: this.data.weeklySchedule || {}
     };

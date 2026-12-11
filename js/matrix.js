@@ -71,6 +71,7 @@ class ClassroomMatrix {
     this.longPressTimer = null;
     this.justFinishedDrag = false;
     this.mobileGridDensity = (typeof localStorage !== 'undefined' && localStorage.getItem('classquant_mobile_grid')) || 'comfort';
+    this._pickerInterval = null;
   }
 
   toggleMobileGridDensity(classId) {
@@ -99,16 +100,12 @@ class ClassroomMatrix {
 
   toggleDeskDrawer(drawerName) {
     const next = this.activeDeskDrawer === drawerName ? null : drawerName;
-    this.activeDeskDrawer = next;
-    this.showQuickSelectBar = (next === 'select');
+    this.activeDeskDrawer = (next === 'seat') ? 'seat' : null;
+    this.showQuickSelectBar = false;
     const seatDrawer = document.getElementById('matrix-seating-drawer');
-    const selectDrawer = document.getElementById('matrix-quick-select-drawer');
-    if (seatDrawer) seatDrawer.classList.toggle('hidden', next !== 'seat' && !this.isJiggleMode);
-    if (selectDrawer) selectDrawer.classList.toggle('hidden', next !== 'select');
+    if (seatDrawer) seatDrawer.classList.toggle('hidden', this.activeDeskDrawer !== 'seat' && !this.isJiggleMode);
     const seatBtn = document.getElementById('desk-drawer-seat-btn');
-    const selectBtn = document.getElementById('desk-drawer-select-btn');
-    if (seatBtn) seatBtn.setAttribute('aria-expanded', next === 'seat' ? 'true' : 'false');
-    if (selectBtn) selectBtn.setAttribute('aria-expanded', next === 'select' ? 'true' : 'false');
+    if (seatBtn) seatBtn.setAttribute('aria-expanded', this.activeDeskDrawer === 'seat' ? 'true' : 'false');
   }
 
   clearArmedTag(classId = window.appState?.currentClassId) {
@@ -541,6 +538,47 @@ class ClassroomMatrix {
     this.updateSelectionUI(currentClassId);
   }
 
+  toggleGroupSelection(classId = window.appState?.currentClassId, groupId) {
+    const cid = classId || this.currentClassId || window.appState?.currentClassId || '801';
+    const groups = this.store.getClassGroups ? this.store.getClassGroups(cid) : [];
+    const grp = groups.find(g => g.id === groupId);
+    if (!grp) return;
+    const members = (grp.members || []).map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0);
+    if (members.length === 0) {
+      window.appState?.showToast(`「${grp.name}」目前尚無組員，請先至「學生 ➔ 班級分組名單」設定`, 'warning');
+      return;
+    }
+    const allSelected = members.every(sn => this.selectedSeats.has(sn));
+    if (allSelected) {
+      members.forEach(sn => this.selectedSeats.delete(sn));
+    } else {
+      members.forEach(sn => this.selectedSeats.add(sn));
+    }
+    if (window.appState?.playPop) window.appState.playPop();
+    this.updateSelectionUI(cid);
+  }
+
+  selectGroupAndFocusMatrix(classId, groupId) {
+    const cid = classId || window.appState?.currentClassId || this.currentClassId || '801';
+    if (window.appState && window.appState.currentClassId !== cid) {
+      window.appState.currentClassId = cid;
+      window.timetableEngine?.setManualOverride?.(cid);
+      window.appState.renderClassDropdown?.();
+      window.appState.updateHeaderStatus?.();
+    }
+    const groups = this.store.getClassGroups ? this.store.getClassGroups(cid) : [];
+    const grp = groups.find(g => g.id === groupId);
+    this.scoringMode = 'live';
+    this.selectedSeats.clear();
+    if (grp && Array.isArray(grp.members)) {
+      grp.members.forEach(sn => this.selectedSeats.add(Number(sn)));
+    }
+    window.appState?.switchTab('matrix');
+    if (grp && grp.members?.length > 0) {
+      window.appState?.showToast(`🎯 已選取【${grp.name}】共 ${grp.members.length} 位組員，請點擊下方標籤記點！`, 'info');
+    }
+  }
+
   render(containerId, currentClassId) {
     const container = document.getElementById(containerId);
     if (!container) return;
@@ -579,7 +617,7 @@ class ClassroomMatrix {
         <div class="p-10 sm:p-12 text-center glass-card rounded-3xl border ${isOAAEmpty ? 'bg-[#240e1b] border-amber-500/40 text-white' : 'bg-white border-pink-200 text-slate-600'}">
           ${isOAAEmpty ? '<div class="text-4xl mb-3">🏛️</div>' : '<div class="sanrio-sticker-twinstars mb-3"></div>'}
           <div class="text-base sm:text-lg font-black ${isOAAEmpty ? 'text-amber-300' : 'text-slate-800'}">目前尚無班級資料（已清空為新學年模式）</div>
-          <p class="text-xs ${isOAAEmpty ? 'text-amber-100/80' : 'text-slate-500'} mt-1.5 font-medium">您可以前往「👥 班級名單」新增自己的班級與名單，或重新載入示範資料體驗</p>
+          <p class="text-xs ${isOAAEmpty ? 'text-amber-100/80' : 'text-slate-500'} mt-1.5 font-medium">您可以前往「⋯ 更多 ➔ 📝 班級與名單管理」新增自己的班級與名單，或重新載入示範資料體驗</p>
           <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
             <button onclick="appState.switchTab('roster')" class="px-5 py-2.5 bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white rounded-xl font-black text-xs sm:text-sm shadow-md cursor-pointer transition">
               ➕ 前往建立我的班級
@@ -716,10 +754,6 @@ class ClassroomMatrix {
             <button id="clear-sel-btn" onclick="matrixView.clearSelection()" class="${this.selectedSeats.size > 0 ? 'inline-block' : 'hidden'} text-rose-400 underline font-bold text-xs ml-0.5 cursor-pointer whitespace-nowrap">清空</button>
           </div>
 
-          <button id="desk-drawer-select-btn" type="button" aria-expanded="${(this.activeDeskDrawer === 'select' || this.showQuickSelectBar) ? 'true' : 'false'}" onclick="matrixView.toggleQuickSelectBar()" class="min-h-[34px] px-2.5 py-1 text-xs font-bold whitespace-nowrap ${(this.activeDeskDrawer === 'select' || this.showQuickSelectBar) ? (isOAA ? 'bg-rose-800/70 border border-amber-400 text-white' : 'bg-pink-200 text-pink-900 border border-pink-400') : (isOAA ? 'bg-[#2b0f1d] border border-amber-500/45 text-amber-200 hover:bg-[#3d1529]' : 'bg-pink-50 text-pink-800 border border-pink-300 hover:bg-pink-100')} rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer" title="依橫排、性別或單雙號快速選學生">
-            <span>👥 選排/男女 ▾</span>
-          </button>
-
           <button onclick="matrixView.selectAll()" class="min-h-[34px] px-2.5 py-1 text-xs font-bold whitespace-nowrap ${isOAA ? 'bg-[#1a0812] border border-slate-600 text-slate-200 hover:bg-[#280d1c]' : 'bg-white border border-pink-300 hover:bg-pink-50 text-slate-800'} rounded-xl shadow-xs cursor-pointer">
             全選
           </button>
@@ -731,29 +765,44 @@ class ClassroomMatrix {
           <button onclick="matrixView.openConflictModal('${currentClassId}')" class="min-h-[34px] px-2.5 py-1 text-xs font-black whitespace-nowrap ${isOAA ? 'bg-red-700 hover:bg-red-600 border border-red-500' : 'bg-rose-600 hover:bg-rose-700'} text-white rounded-xl shadow-xs cursor-pointer">
             🚨 事件
           </button>
+        </div>
 
-          <button type="button" onclick="window.tagManager.openTagManagerModal()" class="min-h-[34px] px-2.5 py-1 text-xs font-bold whitespace-nowrap ${isOAA ? 'bg-[#1a0812] border border-amber-500/35 text-amber-300 hover:bg-[#2b0e1e]' : 'bg-slate-50 border border-slate-300 text-slate-700 hover:bg-slate-100'} rounded-xl shadow-xs cursor-pointer" title="新增或調整加減分快速標籤">
-            🏷️ 標籤設定
-          </button>
-        </div>
-      </div>
-
-      <!-- Quick Group / Row / Gender / Parity Select Drawer -->
-      <div id="matrix-quick-select-drawer" class="${(this.activeDeskDrawer === 'select' || this.showQuickSelectBar) ? '' : 'hidden'} p-2.5 rounded-2xl ${isOAA ? 'bg-[#240e1b] border border-amber-500/40 text-slate-200' : 'bg-pink-50 border border-pink-200 text-slate-800'} mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm animate-fade-in-up">
-        <div class="flex flex-wrap items-center gap-1">
-          <span class="font-bold ${isOAA ? 'text-amber-300' : 'text-pink-900'} text-[11px]">橫排選取：</span>
-          ${Array.from({ length: Math.max(5, Math.ceil(seatOrder.length / cols)) }, (_, idx) => {
-            const rowNum = idx + 1;
-            return `<button onclick="matrixView.selectRow(${rowNum})" class="px-2 py-1 rounded-lg ${isOAA ? 'bg-[#180711] border border-amber-700 text-amber-200 hover:bg-[#2c0e1e]' : 'bg-white border border-pink-200 text-slate-800 hover:bg-pink-100'} font-bold cursor-pointer">第${rowNum}排</button>`;
-          }).join('')}
-        </div>
-        <div class="flex flex-wrap items-center gap-1">
-          <span class="font-bold ${isOAA ? 'text-amber-300' : 'text-pink-900'} text-[11px]">性別/座號：</span>
-          <button onclick="matrixView.selectGender('M')" class="px-2 py-1 rounded-lg ${isOAA ? 'bg-[#101b38] text-blue-200 border border-blue-500' : 'bg-blue-50 text-blue-800 border border-blue-200'} font-bold cursor-pointer">全體男生</button>
-          <button onclick="matrixView.selectGender('F')" class="px-2 py-1 rounded-lg ${isOAA ? 'bg-[#3b0d21] text-pink-200 border border-pink-500' : 'bg-pink-100 text-pink-800 border border-pink-200'} font-bold cursor-pointer">全體女生</button>
-          <button onclick="matrixView.selectParitySeats(true)" class="px-2 py-1 rounded-lg ${isOAA ? 'bg-[#180711] text-sky-200 border border-sky-500/50' : 'bg-white text-slate-700 border border-pink-200'} font-bold cursor-pointer">單號</button>
-          <button onclick="matrixView.selectParitySeats(false)" class="px-2 py-1 rounded-lg ${isOAA ? 'bg-[#180711] text-slate-200 border border-slate-500/50' : 'bg-white text-slate-700 border border-pink-200'} font-bold cursor-pointer">雙號</button>
-        </div>
+        <!-- Row 3: 1-Tap Per-Class Group Quick-Select Bar -->
+        ${(() => {
+          const classGroups = this.store.getClassGroups ? this.store.getClassGroups(currentClassId) : [];
+          if (!classGroups || classGroups.length === 0) {
+            return `
+              <div id="matrix-group-select-bar" class="relative z-10 flex flex-wrap items-center gap-1.5 pt-2 mt-2 border-t ${isOAA ? 'border-amber-500/20' : 'border-pink-100'}">
+                <button type="button" onclick="appState.switchTab('groups')" class="min-h-[32px] px-2.5 py-1 rounded-xl text-xs font-bold border border-dashed cursor-pointer transition whitespace-nowrap ${isOAA ? 'bg-[#1a0812] border-amber-500/40 text-amber-200 hover:bg-[#2b0e1e]' : 'bg-pink-50/70 border-pink-300 text-pink-700 hover:bg-pink-100'}">
+                  🧩 尚未建立分組 — 點此建立班級組別 →
+                </button>
+              </div>
+            `;
+          }
+          return `
+            <div id="matrix-group-select-bar" class="relative z-10 flex flex-wrap items-center gap-1.5 pt-2 mt-2 border-t ${isOAA ? 'border-amber-500/20' : 'border-pink-100'}">
+              <span class="text-[11px] font-black ${isOAA ? 'text-amber-300' : 'text-pink-800'} whitespace-nowrap shrink-0">🧩 選組：</span>
+              ${classGroups.map(g => {
+                const mems = g.members || [];
+                const isAllGrpSelected = mems.length > 0 && mems.every(sn => this.selectedSeats.has(Number(sn)));
+                const clsStr = isAllGrpSelected
+                  ? (isOAA ? 'bg-amber-500 text-black border-amber-300 font-black shadow-sm' : 'bg-pink-600 text-white border-pink-700 font-black shadow-sm')
+                  : (isOAA ? 'bg-[#1a0812] border-amber-500/40 text-amber-200 hover:bg-[#2b0e1e] font-bold' : 'bg-pink-50 border-pink-200 text-pink-800 hover:bg-pink-100 font-bold');
+                return `
+                  <button type="button" data-group-id="${g.id}" onclick="matrixView.toggleGroupSelection('${currentClassId}', '${g.id}')"
+                    class="matrix-group-select-btn min-h-[30px] px-2.5 py-0.5 rounded-xl border text-xs transition cursor-pointer whitespace-nowrap flex items-center gap-1 ${clsStr}"
+                    title="點擊一次選取或取消「${g.name}」全組組員 (${mems.length}人)">
+                    <span>${g.name}</span>
+                    <span class="text-[10px] font-mono opacity-80">(${mems.length})</span>
+                  </button>
+                `;
+              }).join('')}
+              <button type="button" onclick="appState.switchTab('groups')" class="min-h-[30px] px-2 py-0.5 rounded-xl border text-[11px] font-bold cursor-pointer transition whitespace-nowrap ${isOAA ? 'bg-[#170610] border-amber-500/30 text-amber-300/80 hover:text-amber-200' : 'bg-white border-pink-200 text-slate-600 hover:bg-pink-50'}" title="前往編輯或自動分組">
+                ⚙️ 分組設定
+              </button>
+            </div>
+          `;
+        })()}
       </div>
 
       ${(() => {
@@ -1300,6 +1349,47 @@ class ClassroomMatrix {
     this.updateSelectionUI(currentClassId);
   }
 
+  toggleGroupSelection(classId = window.appState?.currentClassId, groupId) {
+    const cid = classId || this.currentClassId || window.appState?.currentClassId || '801';
+    const groups = this.store.getClassGroups ? this.store.getClassGroups(cid) : [];
+    const grp = groups.find(g => g.id === groupId);
+    if (!grp) return;
+    const members = (grp.members || []).map(n => Number(n)).filter(n => Number.isFinite(n) && n > 0);
+    if (members.length === 0) {
+      window.appState?.showToast(`「${grp.name}」目前尚無組員，請先至「學生 ➔ 班級分組名單」設定`, 'warning');
+      return;
+    }
+    const allSelected = members.every(sn => this.selectedSeats.has(sn));
+    if (allSelected) {
+      members.forEach(sn => this.selectedSeats.delete(sn));
+    } else {
+      members.forEach(sn => this.selectedSeats.add(sn));
+    }
+    if (window.appState?.playPop) window.appState.playPop();
+    this.updateSelectionUI(cid);
+  }
+
+  selectGroupAndFocusMatrix(classId, groupId) {
+    const cid = classId || window.appState?.currentClassId || this.currentClassId || '801';
+    if (window.appState && window.appState.currentClassId !== cid) {
+      window.appState.currentClassId = cid;
+      window.timetableEngine?.setManualOverride?.(cid);
+      window.appState.renderClassDropdown?.();
+      window.appState.updateHeaderStatus?.();
+    }
+    const groups = this.store.getClassGroups ? this.store.getClassGroups(cid) : [];
+    const grp = groups.find(g => g.id === groupId);
+    this.scoringMode = 'live';
+    this.selectedSeats.clear();
+    if (grp && Array.isArray(grp.members)) {
+      grp.members.forEach(sn => this.selectedSeats.add(Number(sn)));
+    }
+    window.appState?.switchTab('matrix');
+    if (grp && grp.members?.length > 0) {
+      window.appState?.showToast(`🎯 已選取【${grp.name}】共 ${grp.members.length} 位組員，請點擊下方標籤記點！`, 'info');
+    }
+  }
+
   clearSelection() {
     this.selectedSeats.clear();
     this.updateSelectionUI(window.appState.currentClassId);
@@ -1361,6 +1451,23 @@ class ClassroomMatrix {
         ? `🎯 已選 ${this.selectedSeats.size} 人（${picked.join('、')}${suffix}）`
         : '🎯 已選 0 人';
     }
+
+    const classGroups = this.store.getClassGroups ? this.store.getClassGroups(classId) : [];
+    const isOAA = (this.store?.getTheme?.() || 'kitty') === 'oaa';
+    const activeGrpCls = isOAA
+      ? ['bg-amber-500', 'text-black', 'border-amber-300', 'font-black', 'shadow-sm']
+      : ['bg-pink-600', 'text-white', 'border-pink-700', 'font-black', 'shadow-sm'];
+    const idleGrpCls = isOAA
+      ? ['bg-[#1a0812]', 'border-amber-500/40', 'text-amber-200', 'hover:bg-[#2b0e1e]', 'font-bold']
+      : ['bg-pink-50', 'border-pink-200', 'text-pink-800', 'hover:bg-pink-100', 'font-bold'];
+    document.querySelectorAll('#matrix-group-select-bar .matrix-group-select-btn').forEach(btn => {
+      const gid = btn.getAttribute('data-group-id');
+      const grp = classGroups.find(g => g.id === gid);
+      const mems = grp?.members || [];
+      const isActive = mems.length > 0 && mems.every(sn => this.selectedSeats.has(Number(sn)));
+      btn.classList.remove(...activeGrpCls, ...idleGrpCls);
+      btn.classList.add(...(isActive ? activeGrpCls : idleGrpCls));
+    });
   }
 
   applyTagToSelected(classId, tagId, keepStamp = false) {
@@ -1665,7 +1772,15 @@ class ClassroomMatrix {
     }
   }
 
+  stopPickerAnimation() {
+    if (this._pickerInterval) {
+      clearInterval(this._pickerInterval);
+      this._pickerInterval = null;
+    }
+  }
+
   openRandomPickerModal(classId) {
+    this.stopPickerAnimation();
     const students = this.store.getStudents(classId);
     if (!students || students.length === 0) return;
 
@@ -1674,6 +1789,16 @@ class ClassroomMatrix {
     if (!modal || !modalContent) return;
 
     const isOAA = window.appStore && window.appStore.getTheme() === 'oaa';
+    const classGroups = (this.store.getClassGroups ? this.store.getClassGroups(classId) : []).filter(g => g.members && g.members.length > 0);
+    const scopePickerHtml = classGroups.length > 0 ? `
+      <div class="mb-3 flex items-center justify-center gap-2 text-xs">
+        <label for="picker-scope-select" class="font-bold ${isOAA ? 'text-amber-200/85' : 'text-slate-600'} whitespace-nowrap">抽籤範圍：</label>
+        <select id="picker-scope-select" class="min-h-[34px] rounded-xl border px-3 py-1 font-bold focus:outline-none cursor-pointer ${isOAA ? 'bg-[#12050c] border-amber-500/50 text-amber-200' : 'bg-white border-pink-300 text-slate-800'}">
+          <option value="all">全班同學 (${students.length}人)</option>
+          ${classGroups.map(g => `<option value="${g.id}">🧩 ${g.name} (${g.members.length}人)</option>`).join('')}
+        </select>
+      </div>
+    ` : '';
 
     modalContent.innerHTML = `
       <div class="text-center p-6 ${isOAA ? 'bg-[#1e0a15] text-white' : ''}">
@@ -1684,7 +1809,9 @@ class ClassroomMatrix {
           ${isOAA ? 'S-SYSTEM 隨機指派抽取' : '三麗鷗幸運抽籤點名'}
           ${isOAA ? '' : '<span class="kitty-bow"></span>'}
         </h3>
-        <p class="text-xs ${isOAA ? 'text-amber-100/80' : 'text-slate-600'} mb-5 font-medium">隨機抽取一位同學上台解題或口頭回答</p>
+        <p class="text-xs ${isOAA ? 'text-amber-100/80' : 'text-slate-600'} mb-4 font-medium">隨機抽取同學上台解題，並觸發對應角色專屬出場動畫</p>
+
+        ${scopePickerHtml}
 
         <!-- Big Display Card -->
         <div id="picker-result-box" class="glass-card rounded-2xl p-5 border-2 border-dashed ${isOAA ? 'border-amber-500/50 bg-[#12050c]' : 'border-pink-300 bg-pink-50/50'} mb-5 flex flex-col items-center justify-center min-h-[140px]">
@@ -1693,10 +1820,10 @@ class ClassroomMatrix {
 
         <div class="flex items-center justify-center gap-3">
           <button id="btn-start-pick" onclick="matrixView.runPickerAnimation('${classId}')" 
-            class="px-6 py-2.5 rounded-2xl font-black text-white ${isOAA ? 'bg-gradient-to-r from-amber-600 to-rose-700 hover:from-amber-500 hover:to-rose-600 border border-amber-400' : 'bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700'} shadow-lg shadow-pink-500/25 transition flex items-center gap-2 text-sm">
+            class="px-6 py-2.5 rounded-2xl font-black text-white ${isOAA ? 'bg-gradient-to-r from-amber-600 to-rose-700 hover:from-amber-500 hover:to-rose-600 border border-amber-400' : 'bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700'} shadow-lg shadow-pink-500/25 transition flex items-center gap-2 text-sm cursor-pointer">
             <i data-lucide="play" class="w-4 h-4"></i> 開始抽籤
           </button>
-          <button onclick="window.appState.closeModal()" class="px-5 py-2.5 rounded-2xl font-bold border ${isOAA ? 'border-amber-500/50 text-amber-200 hover:bg-rose-950' : 'border-pink-300 text-slate-700 hover:bg-pink-50'} transition text-sm">
+          <button onclick="window.appState.closeModal()" class="px-5 py-2.5 rounded-2xl font-bold border ${isOAA ? 'border-amber-500/50 text-amber-200 hover:bg-rose-950' : 'border-pink-300 text-slate-700 hover:bg-pink-50'} transition text-sm cursor-pointer">
             關閉
           </button>
         </div>
@@ -1707,46 +1834,111 @@ class ClassroomMatrix {
     if (window.lucide) window.lucide.createIcons();
   }
 
+  replayWinnerEntrance(classId, seatNo) {
+    const students = this.store.getStudents(classId) || [];
+    const chosenStudent = students.find(s => Number(s.seatNo) === Number(seatNo));
+    if (!chosenStudent || !window.characterEntrance?.play) return;
+    const isOAA = window.appStore && window.appStore.getTheme() === 'oaa';
+    const classRanks = this.store.getClassStudentRanks ? this.store.getClassStudentRanks(classId) : {};
+    const rankInfo = classRanks[chosenStudent.seatNo] || { overallRank: 1, genderRank: 1, gender: chosenStudent.gender || 'M', regularScore: 80, tier: 'B' };
+    window.characterEntrance.play({
+      student: chosenStudent,
+      classId,
+      rankInfo,
+      isOAA
+    });
+  }
+
+  renderPickerWinner(classId, chosenStudent, rankInfo = {}) {
+    const box = document.getElementById('picker-result-box');
+    if (!box || !chosenStudent) return;
+    const isOAA = window.appStore && window.appStore.getTheme() === 'oaa';
+    const cleanName = window.cqCleanStudentName ? window.cqCleanStudentName(chosenStudent.name, chosenStudent.seatNo) : chosenStudent.name;
+    const studentGender = chosenStudent.gender || rankInfo.gender || 'M';
+    const genderRank = rankInfo.genderRank || 1;
+    const coteChar = window.appState?.getCoteCharacterByGenderAndRank
+      ? window.appState.getCoteCharacterByGenderAndRank(studentGender, genderRank)
+      : null;
+    const charName = coteChar?.name || (studentGender === 'F' ? '坂柳 有栖' : '綾小路 清隆');
+    const avatarSrc = isOAA
+      ? (coteChar?.avatar || './assets/cote/official/ayanokoji.webp')
+      : (window.characterEntrance?.getProfile?.(null, false, Number(rankInfo.regularScore ?? 80), studentGender)?.image || './assets/images/hello_kitty.png');
+
+    box.innerHTML = `
+      <div class="flex items-center justify-center gap-3 mb-2">
+        <img src="${avatarSrc}" alt="${charName}" class="w-12 h-12 rounded-2xl border-2 ${isOAA ? 'border-amber-400 bg-black/50' : 'border-pink-300 bg-white'} object-cover shadow-md">
+        <div class="text-left">
+          <div class="text-2xl sm:text-3xl font-black ${isOAA ? 'text-amber-300' : 'text-pink-600'} leading-tight">🌟 ${String(chosenStudent.seatNo).padStart(2, '0')} 號</div>
+          <div class="text-lg sm:text-xl font-black ${isOAA ? 'text-white' : 'text-slate-900'}">${cleanName}</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-center gap-2 mt-3">
+        <button type="button" onclick="matrixView.quickAwardPicker('${classId}', ${chosenStudent.seatNo}, 1, '抽籤解題優異')" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-black hover:bg-emerald-100 transition shadow-sm cursor-pointer">
+          +1 解題優異
+        </button>
+        <button type="button" onclick="matrixView.quickAwardPicker('${classId}', ${chosenStudent.seatNo}, -1, '抽籤分心未答')" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-300 text-xs font-black hover:bg-rose-100 transition shadow-sm cursor-pointer">
+          -1 分心/未答
+        </button>
+        <button type="button" onclick="matrixView.replayWinnerEntrance('${classId}', ${chosenStudent.seatNo})" class="px-3 py-1.5 rounded-xl border text-xs font-black transition cursor-pointer ${isOAA ? 'bg-[#1e0a15] border-amber-500/50 text-amber-200 hover:bg-rose-950' : 'bg-white border-pink-300 text-pink-700 hover:bg-pink-50'}">
+          🎬 重播角色出場動畫
+        </button>
+      </div>
+    `;
+  }
+
   runPickerAnimation(classId) {
-    const students = this.store.getStudents(classId);
+    this.stopPickerAnimation();
+    const allStudents = this.store.getStudents(classId) || [];
+    const scopeVal = document.getElementById('picker-scope-select')?.value || 'all';
+    let pool = allStudents;
+    if (scopeVal !== 'all') {
+      const grp = (this.store.getClassGroups ? this.store.getClassGroups(classId) : []).find(g => g.id === scopeVal);
+      if (grp && grp.members?.length > 0) {
+        const set = new Set(grp.members.map(n => Number(n)));
+        const filtered = allStudents.filter(s => set.has(Number(s.seatNo)));
+        if (filtered.length > 0) pool = filtered;
+      }
+    }
     const box = document.getElementById('picker-result-box');
     const startBtn = document.getElementById('btn-start-pick');
-    if (!box || !startBtn) return;
+    if (!box || !startBtn || pool.length === 0) return;
 
     startBtn.disabled = true;
     startBtn.classList.add('opacity-50', 'cursor-not-allowed');
 
     let count = 0;
     const maxSteps = 18;
-    const interval = setInterval(() => {
-      const randIdx = Math.floor(Math.random() * students.length);
-      const tempStudent = students[randIdx];
+    this._pickerInterval = setInterval(() => {
+      const randIdx = Math.floor(Math.random() * pool.length);
+      const tempStudent = pool[randIdx];
       const isOAARun = window.appStore && window.appStore.getTheme() === 'oaa';
+      const tempCleanName = window.cqCleanStudentName ? window.cqCleanStudentName(tempStudent.name, tempStudent.seatNo) : tempStudent.name;
       box.innerHTML = `
         <div class="text-3xl font-black ${isOAARun ? 'text-amber-300' : 'text-pink-600'} animate-pulse">${String(tempStudent.seatNo).padStart(2, '0')} 號</div>
-        <div class="text-lg font-black mt-1 ${isOAARun ? 'text-white' : 'text-slate-800'}">${tempStudent.name}</div>
+        <div class="text-lg font-black mt-1 ${isOAARun ? 'text-white' : 'text-slate-800'}">${tempCleanName}</div>
       `;
       count++;
 
       if (count >= maxSteps) {
-        clearInterval(interval);
+        this.stopPickerAnimation();
         startBtn.disabled = false;
         startBtn.classList.remove('opacity-50', 'cursor-not-allowed');
 
-        const chosenStudent = students[Math.floor(Math.random() * students.length)];
-        box.innerHTML = `
-          <div class="text-4xl font-black ${isOAARun ? 'text-amber-300' : 'text-pink-600'} drop-shadow-sm">🌟 ${String(chosenStudent.seatNo).padStart(2, '0')} 號</div>
-          <div class="text-xl font-black mt-1 ${isOAARun ? 'text-white' : 'text-slate-900'}">${chosenStudent.name}</div>
-          
-          <div class="flex items-center gap-2 mt-4">
-            <button onclick="matrixView.quickAwardPicker('${classId}', ${chosenStudent.seatNo}, 1, '抽籤解題優異')" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-black hover:bg-emerald-100 transition shadow-sm">
-              +1 解題優異
-            </button>
-            <button onclick="matrixView.quickAwardPicker('${classId}', ${chosenStudent.seatNo}, -1, '抽籤分心未答')" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-300 text-xs font-black hover:bg-rose-100 transition shadow-sm">
-              -1 分心/未答
-            </button>
-          </div>
-        `;
+        const chosenStudent = pool[Math.floor(Math.random() * pool.length)];
+        const classRanks = this.store.getClassStudentRanks ? this.store.getClassStudentRanks(classId) : {};
+        const rankInfo = classRanks[chosenStudent.seatNo] || { overallRank: 1, genderRank: 1, gender: chosenStudent.gender || 'M', regularScore: 80, tier: 'B' };
+
+        this.renderPickerWinner(classId, chosenStudent, rankInfo);
+        if (window.characterEntrance?.play) {
+          window.characterEntrance.play({
+            student: chosenStudent,
+            classId,
+            rankInfo,
+            isOAA: isOAARun,
+            onComplete: () => this.renderPickerWinner(classId, chosenStudent, rankInfo)
+          });
+        }
       }
     }, 60);
   }
